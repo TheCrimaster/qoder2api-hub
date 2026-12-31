@@ -1218,7 +1218,7 @@ def count_usage_rows(realm=None):
     realms = tuple((a.uid, a.realm) for a in (POOL.accounts if POOL else []))
     key = ("count", scope, CURRENT_REALM, realms, stamp)
     return _USAGE_REPORT_CACHE.get(
-        key, lambda: _count_usage_rows_uncached(scope), ttl=5,
+        key, lambda: _count_usage_rows_uncached(scope), ttl=60,
         valid=lambda: _usage_log_fingerprint() == stamp)
 
 
