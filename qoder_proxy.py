@@ -8288,8 +8288,7 @@ def quality_snapshot(limit=500, ttl=30.0):
     ttfts, tps = [], []
     rows = 0
     try:
-        with open(USAGE_LOG, encoding="utf-8", errors="ignore") as fh:
-            tail = fh.readlines()[-limit:]
+        tail = _tail_lines(USAGE_LOG, limit)
         for line in tail:
             try:
                 r = json.loads(line)
