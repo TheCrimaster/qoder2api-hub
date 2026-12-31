@@ -11912,6 +11912,53 @@ def _responses_failed_frame(holder, code, message):
             + json.dumps(data, ensure_ascii=False) + "\n\n").encode("utf-8")
 
 
+_PRICING_SEEN_CACHE = qoder_cache.JsonResultCache()
+_PRICING_SEEN_TTL = 30.0  # 桶周期 30s；缓存 ttl 65s 保证同桶命中由 key 桶号控制过期
+
+
+def _pricing_seen_bucket():
+    """30s 时间桶号；同桶内复用扫描结果，跨桶自动换 key 重建。"""
+    return int(time.time() // _PRICING_SEEN_TTL)
+
+
+def _scan_pricing_seen_models():
+    """全量扫描 USAGE_LOG 收集出现过的 model 名（排序，可 JSON 缓存）。"""
+    _seen = set()
+    try:
+        with open(USAGE_LOG, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    _seen.add(json.loads(line).get("model") or "")
+                except Exception:
+                    continue
+    except Exception:
+        pass
+    return sorted(_seen)
+
+
+def _pricing_seen_models():
+    """按 (路径, dev, ino, 30s 桶) 缓存 seen 模型集合；截断时立刻重建。"""
+    fp = _usage_log_fingerprint()
+    ident = tuple(fp[:3])
+    key = ("pricing_seen", ident, _pricing_seen_bucket())
+
+    def _build():
+        return {"size": fp[3] if len(fp) >= 4 else 0,
+                "models": _scan_pricing_seen_models()}
+
+    entry = _PRICING_SEEN_CACHE.get(key, _build, ttl=_PRICING_SEEN_TTL * 2 + 5)
+    # 同路径同 inode 被截断重写：桶内旧缓存记录的 size 大于当前文件大小 ⇒ 立即重建
+    if (len(fp) >= 4 and isinstance(entry, dict)
+            and entry.get("size", 0) > fp[3]):
+        key2 = key + ("trunc", fp[3], fp[4])
+        entry = _PRICING_SEEN_CACHE.get(key2, _build,
+                                        ttl=_PRICING_SEEN_TTL * 2 + 5)
+    return set(entry["models"])
+
+
 # ---------------------------------------------------------------------------
 # HTTP layer
 # ---------------------------------------------------------------------------
@@ -12595,19 +12642,7 @@ class Handler(BaseHTTPRequestHandler):
             if not self._authorized():
                 return
             _ov = _PRICING_OVERRIDES()
-            _seen = set()
-            try:
-                with open(USAGE_LOG, encoding="utf-8") as fh:
-                    for line in fh:
-                        line = line.strip()
-                        if not line:
-                            continue
-                        try:
-                            _seen.add(json.loads(line).get("model") or "")
-                        except Exception:
-                            continue
-            except Exception:
-                pass
+            _seen = _pricing_seen_models()
             _unpriced = sorted(m for m in _seen if m
                                and qoder_pricing.price_for(m, _ov) is None)
             return self._json(200, {
