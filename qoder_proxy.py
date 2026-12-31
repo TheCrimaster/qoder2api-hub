@@ -1786,6 +1786,8 @@ def _iter_usage_rows_since(since, chunk=256 * 1024):
                     row = json.loads(raw)
                 except Exception:
                     continue
+                if not isinstance(row, dict):
+                    continue
                 at = row.get("at")
                 if not isinstance(at, (int, float)) or at < since:
                     return
@@ -1795,6 +1797,8 @@ def _iter_usage_rows_since(since, chunk=256 * 1024):
             try:
                 row = json.loads(raw)
             except Exception:
+                return
+            if not isinstance(row, dict):
                 return
             at = row.get("at")
             if isinstance(at, (int, float)) and at >= since:
@@ -12726,29 +12730,25 @@ class Handler(BaseHTTPRequestHandler):
             now = time.time()
             used = {}
             try:
-                with open(USAGE_LOG, encoding="utf-8") as fh:
-                    for line in fh:
-                        line = line.strip()
-                        if not line:
-                            continue
-                        try:
-                            row = json.loads(line)
-                        except Exception:
-                            continue
-                        ts = row.get("ts") or row.get("time") or 0
-                        try:
-                            ts = float(ts)
-                        except Exception:
-                            continue
-                        if now - ts > 86400:
-                            continue
-                        if row.get("error"):
-                            continue
+                for row in _iter_usage_rows_since(now - 86400):
+                    try:
+                        ts = float(row.get("at"))
+                    except Exception:
+                        continue
+                    if now - ts > 86400:
+                        continue
+                    if row.get("error"):
+                        continue
+                    try:
+                        credit = float(row.get("credit") or 0)
+                        tokens = int(row.get("total_tokens") or 0)
                         uid = row.get("account") or ""
                         slot = used.setdefault(uid[:8], {"credit": 0.0,
                                                          "tokens": 0})
-                        slot["credit"] += float(row.get("credit") or 0)
-                        slot["tokens"] += int(row.get("total_tokens") or 0)
+                        slot["credit"] += credit
+                        slot["tokens"] += tokens
+                    except Exception:
+                        continue
             except Exception:
                 pass
             out = []
