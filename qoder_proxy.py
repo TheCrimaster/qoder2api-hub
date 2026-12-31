@@ -13463,7 +13463,7 @@ class Handler(BaseHTTPRequestHandler):
             now = time.time()
             key = ("admin-overview", stamp, int(now//10), metadata)
             result = _USAGE_REPORT_CACHE.get(key, lambda: qoder_admin.build_overview(
-                _iter_usage_rows_forward(now-6*3600-600), accounts, now=now), ttl=10,
+                _iter_usage_rows_since(now-6*3600-600), accounts, now=now), ttl=10,
                 valid=lambda: _usage_log_fingerprint() == stamp)
             result.update(version=VERSION, realm=CURRENT_REALM,
                           keys=sum(k.get("enabled", True) is not False for k in configured_keys()),
