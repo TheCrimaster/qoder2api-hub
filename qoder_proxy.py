@@ -959,7 +959,12 @@ _perf_lock = threading.Lock()
 
 def perf_stats(sample=5000, realm=None, ttl=10, range=None, since=None, until=None):
     """Cached wrapper: parsing thousands of rows is CPU-heavy, and the
-    dashboard polls this endpoint every few seconds."""
+    dashboard polls this endpoint every few seconds.
+
+    Hits while the log fingerprint is unchanged OR the TTL has not expired:
+    a static log is scanned once instead of every 10s, while an active log
+    keeps the same 10s upper bound on rebuilds as before.
+    """
     r = realm or CURRENT_REALM
     lo, hi = range_window(range, since, until)
     try:
@@ -968,14 +973,21 @@ def perf_stats(sample=5000, realm=None, ttl=10, range=None, since=None, until=No
         key = (int(sample), r, lo, hi)
     except Exception:
         key = (5000, r, lo, hi)
+    stamp = _usage_log_fingerprint()
     now = time.time()
     with _perf_lock:
         hit = _perf_cache.get(key)
-        if hit is not None and (now - hit[0]) < ttl:
-            return hit[1]
+        if hit is not None and ttl > 0 and (hit[1] == stamp or (now - hit[0]) < ttl):
+            # inner_errors 来自内存计数（不在日志里），命中时必须现取：顶层浅拷贝，
+            # 不改缓存里的原 data（嵌套结构只读，随后由 _json 序列化）。
+            out = dict(hit[2])
+            out["inner_errors"] = inner_error_snapshot()
+            return out
     data = _perf_stats_uncached(sample, realm, since=lo, until=hi)
     with _perf_lock:
-        _perf_cache[key] = (time.time(), data)
+        # 无条件写回：stamp 在 build 前取，build 期间被追加时下次轮询会因指纹
+        # 不等而重算；若这里丢弃写回，活跃期每次轮询都会重建，TTL 合并失效。
+        _perf_cache[key] = (time.time(), stamp, data)
     return data
 
 
