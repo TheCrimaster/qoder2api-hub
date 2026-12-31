@@ -1504,17 +1504,24 @@ def credits_summary():
 
 
 def usage_by_account(ttl=10, range=None, since=None, until=None):
-    """Cached wrapper: full aggregation over the whole log is expensive."""
+    """Cached wrapper: full aggregation over the whole log is expensive.
+
+    Hits are keyed by the usage-log fingerprint rather than wall-clock age:
+    an unchanged log reuses the snapshot, any append/truncate/replace
+    invalidates immediately. ttl <= 0 keeps forcing a fresh scan.
+    """
     lo, hi = range_window(range, since, until)
-    now = time.time()
     key = (lo, hi)
-    with _byacct_lock:
-        hit = _byacct_cache.get(key)
-        if hit is not None and (now - hit[0]) < ttl:
-            return hit[1]
+    stamp = tuple(_usage_log_fingerprint())
+    if ttl > 0:
+        with _byacct_lock:
+            hit = _byacct_cache.get(key)
+            if hit is not None and hit[0] == stamp:
+                return hit[1]
     data = _usage_by_account_uncached(since=lo, until=hi)
-    with _byacct_lock:
-        _byacct_cache[key] = (time.time(), data)
+    if tuple(_usage_log_fingerprint()) == stamp:
+        with _byacct_lock:
+            _byacct_cache[key] = (stamp, data)
     return data
 
 
@@ -1559,17 +1566,19 @@ def _usage_by_account_uncached(since=None, until=None):
 
 
 def usage_by_key(ttl=10, range=None, since=None, until=None):
-    """Cached wrapper：与 usage_by_account 同缓存 key、同 TTL、同窗口解析。"""
+    """Cached wrapper：与 usage_by_account 同缓存 key、同指纹命中、同窗口解析。"""
     lo, hi = range_window(range, since, until)
-    now = time.time()
     key = (lo, hi)
-    with _bykey_lock:
-        hit = _bykey_cache.get(key)
-        if hit is not None and (now - hit[0]) < ttl:
-            return hit[1]
+    stamp = tuple(_usage_log_fingerprint())
+    if ttl > 0:
+        with _bykey_lock:
+            hit = _bykey_cache.get(key)
+            if hit is not None and hit[0] == stamp:
+                return hit[1]
     data = _usage_by_key_uncached(since=lo, until=hi)
-    with _bykey_lock:
-        _bykey_cache[key] = (time.time(), data)
+    if tuple(_usage_log_fingerprint()) == stamp:
+        with _bykey_lock:
+            _bykey_cache[key] = (stamp, data)
     return data
 
 
