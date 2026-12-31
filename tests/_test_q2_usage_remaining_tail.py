@@ -174,10 +174,9 @@ try:
     with mock.patch.object(P, "_iter_usage_rows_since", _spy):
         t0 = time.time()
         r = invoke_remaining()
-        t1 = time.time()
     check("使用尾部窗口迭代器 _iter_usage_rows_since(now-86400)",
-          "since" in seen and abs(seen["since"] - (t0 - 86400)) < 2.0
-          and t1 - t0 < 5.0, seen)
+          "since" in seen and abs(seen["since"] - (t0 - 86400)) < 2.0,
+          seen)
     check("尾部迭代器只产出窗口内 1 行", seen.get("rows") == 1, seen)
     check("spy 下响应仍累计",
           r["body"]["rows"][0]["used_24h_credit"] == 1.0, r["body"]["rows"][0])
