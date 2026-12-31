@@ -1412,8 +1412,10 @@ def account_views(realm=None):
 _CREDITS_SUMMARY_NOTE = ("registered values only; freshness depends on "
                          "check-in and consumption write-back")
 
-# 按**解析后的窗口边界**分键：(since, until) -> (at, data)。week/month 相互重叠，
-# 一个"范围标签"键会让一个窗口的数据冒充另一个（见 range_window 的注释）。
+# 按**解析后的窗口边界**分键：(since, until) -> (stamp, data)，stamp 为
+# _usage_log_fingerprint() 的文件指纹（命中按指纹精确相等，不按时间过期）。
+# week/month 相互重叠，一个"范围标签"键会让一个窗口的数据冒充另一个
+# （见 range_window 的注释）。
 _byacct_cache = {}
 _byacct_lock = threading.Lock()
 # P1-3 收尾：按 key 聚合用**同形状**的缓存（同 key 口径：解析后的窗口边界）
@@ -1519,8 +1521,8 @@ def usage_by_account(ttl=10, range=None, since=None, until=None):
             if hit is not None and hit[0] == stamp:
                 return hit[1]
     data = _usage_by_account_uncached(since=lo, until=hi)
-    if tuple(_usage_log_fingerprint()) == stamp:
-        with _byacct_lock:
+    with _byacct_lock:
+        if tuple(_usage_log_fingerprint()) == stamp:
             _byacct_cache[key] = (stamp, data)
     return data
 
@@ -1576,8 +1578,8 @@ def usage_by_key(ttl=10, range=None, since=None, until=None):
             if hit is not None and hit[0] == stamp:
                 return hit[1]
     data = _usage_by_key_uncached(since=lo, until=hi)
-    if tuple(_usage_log_fingerprint()) == stamp:
-        with _bykey_lock:
+    with _bykey_lock:
+        if tuple(_usage_log_fingerprint()) == stamp:
             _bykey_cache[key] = (stamp, data)
     return data
 
