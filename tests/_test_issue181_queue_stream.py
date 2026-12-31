@@ -159,6 +159,13 @@ with tempfile.TemporaryDirectory(prefix="q181-") as tmp:
                       status == 200 and "OK" in body and body.lstrip().startswith("data: "), (status, body[:120]))
                 check("no heartbeat committed the stream inside the grace window",
                       ": ping" not in body, body[:120])
+                # The client returns once the terminal chunk arrives, while the
+                # handler thread calls record_usage only after _sse_end. Wait for
+                # it to land before section-4 resets the shared mocks.
+                deadline = time.monotonic() + 3.0
+                while not usage.called and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                check("slow request usage landed before section-4", usage.called, (usage.called,))
 
                 # 4) empty turn without declared tools must fail, not stop silently
                 empty_cases = [
@@ -182,7 +189,7 @@ with tempfile.TemporaryDirectory(prefix="q181-") as tmp:
                                   failed_event(body) and "response.completed" not in body
                                   and "message_stop" not in body, body[-200:])
                         check(label + " " + endpoint + ": recorded as an error, not usage",
-                              errors.called and not usage.called)
+                              errors.called and not usage.called, (errors.called, usage.called))
                         state.update(calls=0, produce=lambda frames=frames: iter([frame(f) for f in frames]))
                         status, headers, body, secs = post(server, endpoint, False)
                         check(label + " " + endpoint + " non-stream: HTTP 502 with the reason",
